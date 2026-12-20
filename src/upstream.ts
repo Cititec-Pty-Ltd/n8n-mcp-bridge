@@ -39,10 +39,10 @@ export class Upstream {
     return this.connecting;
   }
 
-  private async reset(): Promise<void> {
-    const c = this.client;
-    this.client = null;
-    if (c) await c.close().catch(() => undefined);
+  /** Drops FAILED (default: the current session). A newer session another call already opened is kept. */
+  private async reset(failed: Client | null = this.client): Promise<void> {
+    if (failed && this.client === failed) this.client = null;
+    if (failed) await failed.close().catch(() => undefined);
   }
 
   private async open(): Promise<Client> {
@@ -61,13 +61,14 @@ export class Upstream {
       return await fn(client);
     } catch (err) {
       if (!isConnectionError(err)) throw err;
-      await this.reset();
+      await this.reset(client);
       if (!opts.replay) throw new SentButUnanswered(err);
       logger.warn('n8n MCP connection dropped; sending the read again', { where: this.where, error: (err as Error).message });
+      const second = await this.open();
       try {
-        return await fn(await this.open());
+        return await fn(second);
       } catch (err2) {
-        if (isConnectionError(err2)) await this.reset();
+        if (isConnectionError(err2)) await this.reset(second);
         throw err2;
       }
     }

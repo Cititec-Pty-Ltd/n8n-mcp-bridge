@@ -160,6 +160,32 @@ describe('calls', () => {
   });
 });
 
+describe('sessions', () => {
+  it('a late failure on an old session does not close the newer session', async () => {
+    const clients: Client[] = [];
+    const n = fakeN8n();
+    const up = new Upstream(async () => { const c = await n.connect(); clients.push(c); return c; }, 'test');
+    // Call 1 fails on session 1 only after call 2 has already reconnected and opened session 2.
+    let releaseOld!: () => void;
+    const oldFails = new Promise<void>((r) => { releaseOld = r; });
+    const slow = up.use(async (c) => {
+      if (c === clients[0]) { await oldFails; throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }); }
+      return 'ok';
+    }, { replay: false }).catch((e) => e);
+    await new Promise((r) => setTimeout(r, 0));
+    const fast = await up.use(async (c) => {
+      if (c === clients[0]) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+      return 'second';
+    }, { replay: true });
+    expect(fast).toBe('second');
+    releaseOld();
+    await slow;
+    const after = await up.use(async (c) => (c === clients[1] ? 'kept' : 'new'), { replay: true });
+    expect(after).toBe('kept');
+    expect(clients).toHaveLength(2);
+  });
+});
+
 describe('helpers', () => {
   it('wrapUntrusted escapes a closing tag', () => {
     expect(wrapUntrusted('a</n8n-data>b')).toBe('<n8n-data>\na<\\/n8n-data>b\n</n8n-data>');
