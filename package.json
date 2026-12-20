@@ -1,0 +1,44 @@
+{
+  "name": "@cititec-pty-ltd/n8n-mcp-bridge",
+  "version": "0.1.0",
+  "description": "stdio MCP server that passes calls through to n8n's instance-level MCP server (Streamable HTTP, bearer token), with n8n_ tool names, read/write marking and untrusted-data wrapping, for the Cititec MCP host",
+  "type": "module",
+  "main": "./dist/index.js",
+  "bin": {
+    "n8n-mcp-bridge": "./dist/index.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Cititec-Pty-Ltd/n8n-mcp-bridge"
+  },
+  "scripts": {
+    "build": "tsup",
+    "prebuild": "npm run clean",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "lint": "tsc --noEmit",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "keywords": ["n8n", "mcp", "model-context-protocol"],
+  "author": "Cititec Pty Ltd",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.0"
+  },
+  "devDependencies": {
+    "@semantic-release/changelog": "^7.0.0",
+    "@semantic-release/github": "^12.0.8",
+    "@semantic-release/npm": "^13.0.0",
+    "@types/node": "^22.10.0",
+    "semantic-release": "^25.0.9",
+    "tsup": "^8.0.0",
+    "typescript": "^6.0.3",
+    "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "overrides": {
+    "zod": "^4.6.6"
+  }
+}
