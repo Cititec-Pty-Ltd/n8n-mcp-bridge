@@ -14,9 +14,10 @@ What it adds on top of n8n's own server:
   the read and write lists in `control.json` decide what is offered and what needs approval.
 - **Untrusted data:** text from n8n is wrapped in `<n8n-data>`, with any closing tag inside it escaped.
   Structured-only answers are shown as wrapped JSON.
-- **Connection:** n8n is contacted on the first request, not at start-up. A dropped connection is reopened
-  and the call tried once more; if n8n still does not answer, the tool returns an error naming the host,
-  never the token.
+- **Connection:** n8n is contacted on the first request, not at start-up. Opening the connection is tried
+  twice. If it drops after a call was sent, a read is sent again on a new connection, but **a write is never
+  sent twice**: the error says it may or may not have run, so check the workflow's executions in n8n. Errors
+  name the host, never the token, and any text from n8n in them is wrapped as untrusted data.
 
 Only workflows marked **Available in MCP** in n8n are visible to n8n's MCP server.
 

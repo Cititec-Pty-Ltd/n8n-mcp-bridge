@@ -1,7 +1,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { PREFIX, type BridgeConfig } from './config.js';
-import type { Upstream } from './upstream.js';
+import { SentButUnanswered, type Upstream } from './upstream.js';
 import { logger } from './utils/logger.js';
 
 export const SERVER_VERSION = '0.1.0';
@@ -55,7 +55,7 @@ export function createServer(cfg: BridgeConfig, upstream: Upstream): Server {
     const tools: Tool[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {
-      const r = await upstream.use((c) => c.listTools(cursor ? { cursor } : undefined, { timeout: 30_000 }));
+      const r = await upstream.use((c) => c.listTools(cursor ? { cursor } : undefined, { timeout: 30_000 }), { replay: true });
       tools.push(...r.tools);
       cursor = r.nextCursor;
       if (!cursor) break;
@@ -71,8 +71,7 @@ export function createServer(cfg: BridgeConfig, upstream: Upstream): Server {
       const r = await upstream.use((c) =>
         c.callTool({ name: upstreamName, arguments: (args || {}) as Record<string, unknown> }, undefined, {
           timeout: cfg.timeoutMs,
-        }),
-      );
+        }), { replay: isRead(cfg, upstreamName) });
       const items = Array.isArray(r.content) ? r.content : [];
       const content = items.map((item) =>
         item && item.type === 'text' ? { type: 'text' as const, text: wrapUntrusted(String(item.text ?? '')) } : item,
@@ -84,7 +83,14 @@ export function createServer(cfg: BridgeConfig, upstream: Upstream): Server {
     } catch (error) {
       const msg = (error as Error).message || String(error);
       logger.error('n8n tool call failed', { tool: upstreamName, where, error: msg });
-      return errorResult(`n8n (${where}) did not answer ${upstreamName}: ${msg}`);
+      if (error instanceof SentButUnanswered) {
+        return errorResult(
+          `n8n (${where}) did not answer ${upstreamName} after it was sent, so it may or may not have run. ` +
+          `Check the workflow's executions in n8n before trying again; it was not sent a second time.\n` + wrapUntrusted(msg),
+        );
+      }
+      // The message can come from n8n (a protocol error), so it is wrapped like any other n8n text.
+      return errorResult(`n8n (${where}) did not answer ${upstreamName}.\n` + wrapUntrusted(msg));
     }
   });
 

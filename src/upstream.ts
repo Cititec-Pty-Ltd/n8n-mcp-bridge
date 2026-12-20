@@ -18,8 +18,9 @@ export function httpConnect(cfg: BridgeConfig, version: string): Connect {
 }
 
 /**
- * One upstream session, opened on first use. A call that fails because the connection broke opens a new
- * session and is tried once more; a tool error from n8n is returned as it is.
+ * One upstream session, opened on first use. Opening it is tried twice (nothing has been sent yet). A call
+ * that fails because the connection broke is sent again on a new session only when `replay` is true (reads);
+ * a write is never sent twice, because n8n may already have run it. A tool error from n8n is returned as it is.
  */
 export class Upstream {
   private client: Client | null = null;
@@ -44,15 +45,27 @@ export class Upstream {
     if (c) await c.close().catch(() => undefined);
   }
 
-  async use<T>(fn: (c: Client) => Promise<T>): Promise<T> {
+  private async open(): Promise<Client> {
     try {
-      return await fn(await this.get());
+      return await this.get();
     } catch (err) {
       if (!isConnectionError(err)) throw err;
-      logger.warn('n8n MCP connection failed; reconnecting once', { where: this.where, error: (err as Error).message });
+      logger.warn('n8n MCP connect failed; trying once more', { where: this.where, error: (err as Error).message });
+      return await this.get();
+    }
+  }
+
+  async use<T>(fn: (c: Client) => Promise<T>, opts: { replay: boolean }): Promise<T> {
+    const client = await this.open();
+    try {
+      return await fn(client);
+    } catch (err) {
+      if (!isConnectionError(err)) throw err;
       await this.reset();
+      if (!opts.replay) throw new SentButUnanswered(err);
+      logger.warn('n8n MCP connection dropped; sending the read again', { where: this.where, error: (err as Error).message });
       try {
-        return await fn(await this.get());
+        return await fn(await this.open());
       } catch (err2) {
         if (isConnectionError(err2)) await this.reset();
         throw err2;
@@ -62,6 +75,13 @@ export class Upstream {
 
   async close(): Promise<void> {
     await this.reset();
+  }
+}
+
+/** A write was sent and the connection broke before n8n answered: it may or may not have run. */
+export class SentButUnanswered extends Error {
+  constructor(readonly cause: unknown) {
+    super(`connection lost after the call was sent (${(cause as Error)?.message ?? String(cause)})`);
   }
 }
 

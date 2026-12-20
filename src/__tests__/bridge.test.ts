@@ -118,12 +118,35 @@ describe('calls', () => {
     expect(r.isError).toBe(true);
     expect(n.calls).toHaveLength(0);
   });
-  it('reconnects once after a dropped connection', async () => {
+  it('sends a read again on a new session after a dropped connection', async () => {
     const n = fakeN8n({ failFirst: 1 });
     const c = await bridgeClient(n.connect);
     const r = await c.callTool({ name: 'n8n_search_workflows', arguments: {} });
     expect(r.isError).toBeFalsy();
     expect(n.connects()).toBe(2);
+  });
+  it('never sends a write twice: a dropped connection after sending says it may have run', async () => {
+    const n = fakeN8n({ failFirst: 1 });
+    const c = await bridgeClient(n.connect);
+    const r = await c.callTool({ name: 'n8n_execute_workflow', arguments: { workflowId: 'w1' } });
+    expect(r.isError).toBe(true);
+    expect((r.content as { text: string }[])[0].text).toMatch(/may or may not have run/);
+    expect(n.connects()).toBe(1);
+    const again = await c.callTool({ name: 'n8n_search_workflows', arguments: {} });
+    expect(again.isError).toBeFalsy();
+    expect(n.connects()).toBe(2);
+  });
+  it('a connect failure is tried again for a write too (nothing was sent)', async () => {
+    const n = fakeN8n();
+    let first = true;
+    const flaky = async () => {
+      if (first) { first = false; throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }); }
+      return n.connect();
+    };
+    const c = await bridgeClient(flaky);
+    const r = await c.callTool({ name: 'n8n_execute_workflow', arguments: { workflowId: 'w1' } });
+    expect(r.isError).toBeFalsy();
+    expect(n.calls).toEqual([{ name: 'execute_workflow', args: { workflowId: 'w1' } }]);
   });
   it('says n8n did not answer when it stays unreachable, without the token', async () => {
     const down = async (): Promise<Client> => { throw Object.assign(new Error('connect ECONNREFUSED 172.16.40.18:5678'), { code: 'ECONNREFUSED' }); };
@@ -132,6 +155,7 @@ describe('calls', () => {
     expect(r.isError).toBe(true);
     const text = (r.content as { text: string }[])[0].text;
     expect(text).toMatch(/did not answer search_workflows/);
+    expect(text).toMatch(/<n8n-data>\nconnect ECONNREFUSED[^\n]*\n<\/n8n-data>$/);
     expect(text).not.toContain('test-token');
   });
 });
