@@ -1,0 +1,69 @@
+name: Test
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Check names "build (22)" and "build (26)" are required by the Protect main ruleset.
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 26]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Run tests
+        run: npm test
+
+  docker:
+    name: Docker build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Build the image
+        run: docker build -t n8n-mcp-bridge:test .
+
+      - name: The image starts, and reports an unreachable n8n without the token
+        run: |
+          printf "%s\n" \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"n8n_search_workflows","arguments":{}}}' \
+          | timeout 30 docker run --rm -i \
+              -e N8N_MCP_URL=http://127.0.0.1:9/mcp-server/http -e N8N_MCP_TOKEN=ci-secret-token \
+              n8n-mcp-bridge:test > out.jsonl 2> err.log || true
+          cat out.jsonl err.log
+          grep -q "\"name\":\"n8n-mcp-bridge\"" out.jsonl
+          grep -q "did not answer search_workflows" out.jsonl
+          ! grep -q ci-secret-token out.jsonl err.log
