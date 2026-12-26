@@ -103,6 +103,11 @@ describe('limitFetch', () => {
     expect(await (await limitFetch(24, answer(chunks))('http://x', post)).text()).toBe(chunks.join(''));
   });
 
+  it('finds an event end that arrives one byte at a time', async () => {
+    const text = 'data: aaaaaaaa\r\n\r\ndata: bbbbbbbb\n\ndata: cccccccc\r\n\r\n';
+    expect(await (await limitFetch(24, answer([...text]))('http://x', post)).text()).toBe(text);
+  });
+
   it('keeps the events before the oversized one and answers under the same id', async () => {
     const text = await (await limitFetch(40, answer(['data: progress\n\n', 'data: ', 'y'.repeat(60), '\n\n']))('http://x', post)).text();
     expect(text).toMatch(/^data: progress\n\nevent: message\ndata: \{"jsonrpc":"2\.0","id":7,"result"/);

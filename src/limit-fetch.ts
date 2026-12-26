@@ -45,6 +45,8 @@ export function limitFetch(maxBytes: number, inner: Fetch = fetch): Fetch {
     const reader = response.body.getReader();
     let held: Uint8Array[] = [];
     let heldBytes = 0;
+    /** The last 3 bytes held: the end of an event can be split over several chunks. */
+    let tail: Buffer = Buffer.alloc(0);
 
     const body = new ReadableStream<Uint8Array>({
       async pull(controller) {
@@ -56,9 +58,8 @@ export function limitFetch(maxBytes: number, inner: Fetch = fetch): Fetch {
             controller.close();
             return;
           }
-          // The end of an event can be split over two chunks, so look from 3 bytes back.
-          const tail = held.length ? held[held.length - 1].subarray(-3) : new Uint8Array();
-          const ends = sse ? eventEnds(Buffer.concat([tail, value])) : { first: 0, last: 0 };
+          const seen = Buffer.concat([tail, value]);
+          const ends = sse ? eventEnds(seen) : { first: 0, last: 0 };
           const end = ends.last - tail.length;
           // What is held belongs to the event that ends first in this chunk; the others start after it.
           if (heldBytes + (end > 0 ? ends.first - tail.length : value.length) > maxBytes) {
@@ -75,10 +76,12 @@ export function limitFetch(maxBytes: number, inner: Fetch = fetch): Fetch {
             const rest = value.subarray(end);
             held = rest.length ? [rest] : [];
             heldBytes = rest.length;
+            tail = Buffer.from(rest.subarray(-3));
             return;
           }
           held.push(value);
           heldBytes += value.length;
+          tail = Buffer.from(seen.subarray(-3));
         }
       },
       cancel: (reason) => reader.cancel(reason),
