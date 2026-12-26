@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { BridgeConfig } from './config.js';
+import { limitFetch } from './limit-fetch.js';
 import { logger } from './utils/logger.js';
 
 export type Connect = () => Promise<Client>;
@@ -11,6 +12,7 @@ export function httpConnect(cfg: BridgeConfig, version: string): Connect {
     const client = new Client({ name: 'cititec-n8n-mcp-bridge', version });
     const transport = new StreamableHTTPClientTransport(cfg.url, {
       requestInit: { headers: { Authorization: `Bearer ${cfg.token}` } },
+      fetch: limitFetch(cfg.maxResponseBytes),
     });
     await client.connect(transport);
     return client;

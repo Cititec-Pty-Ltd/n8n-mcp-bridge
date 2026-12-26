@@ -29,6 +29,7 @@ Only workflows marked **Available in MCP** in n8n are visible to n8n's MCP serve
 | `N8N_MCP_TOKEN` | yes | | n8n > Settings > Instance-level MCP > access token. Sent as `Authorization: Bearer`, never logged |
 | `N8N_MCP_READ_TOOLS` | no | `search_workflows,get_workflow_details` | Upstream tool names that only read |
 | `N8N_MCP_TIMEOUT_MS` | no | `120000` | Per-call timeout (1000 to 600000) |
+| `N8N_MCP_MAX_RESPONSE_MB` | no | `7` | Largest single answer passed on, in MB (1 to 50). Past it the download is stopped and the caller is told how to ask for less. The Cititec gateway discards replies over 8 MB |
 
 A missing or malformed setting stops the server with exit code 78 and a message naming the key.
 

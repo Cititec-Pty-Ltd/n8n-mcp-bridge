@@ -1,6 +1,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { PREFIX, type BridgeConfig } from './config.js';
+import { OVERSIZED } from './limit-fetch.js';
 import { SentButUnanswered, type Upstream } from './upstream.js';
 import { logger } from './utils/logger.js';
 
@@ -44,6 +45,17 @@ function errorResult(text: string) {
   return { content: [{ type: 'text' as const, text }], isError: true };
 }
 
+/** What to say in place of an answer that is too large to pass on. */
+export function tooLarge(cfg: BridgeConfig, upstreamName: string) {
+  const mb = cfg.maxResponseBytes / 1024 / 1024;
+  return errorResult(isRead(cfg, upstreamName)
+    ? `n8n's answer to ${upstreamName} is over ${mb} MB, too large to return. Ask for less: for a workflow run, leave out ` +
+      'the data (includeData false), or name the nodes you need (nodeNames) and shorten their items (truncateData); for a ' +
+      'list, use a smaller limit.'
+    : `n8n answered ${upstreamName}, but the answer is over ${mb} MB, too large to return. It was sent, so it may have run: ` +
+      "check the workflow's executions in n8n before trying again.");
+}
+
 export function createServer(cfg: BridgeConfig, upstream: Upstream): Server {
   const server = new Server(
     { name: 'n8n-mcp-bridge', version: SERVER_VERSION },
@@ -72,6 +84,7 @@ export function createServer(cfg: BridgeConfig, upstream: Upstream): Server {
         c.callTool({ name: upstreamName, arguments: (args || {}) as Record<string, unknown> }, undefined, {
           timeout: cfg.timeoutMs,
         }), { replay: isRead(cfg, upstreamName) });
+      if (r._meta?.[OVERSIZED] !== undefined) return tooLarge(cfg, upstreamName);
       const items = Array.isArray(r.content) ? r.content : [];
       const content = items.map((item) =>
         item && item.type === 'text' ? { type: 'text' as const, text: wrapUntrusted(String(item.text ?? '')) } : item,
@@ -79,6 +92,8 @@ export function createServer(cfg: BridgeConfig, upstream: Upstream): Server {
       if (!content.length && r.structuredContent !== undefined) {
         content.push({ type: 'text' as const, text: wrapUntrusted(JSON.stringify(r.structuredContent, null, 2)) });
       }
+      // Laying out structured content can make it larger than what n8n sent.
+      if (Buffer.byteLength(JSON.stringify(content)) > cfg.maxResponseBytes) return tooLarge(cfg, upstreamName);
       return { content, ...(r.isError ? { isError: true } : {}) };
     } catch (error) {
       const msg = (error as Error).message || String(error);

@@ -10,12 +10,16 @@ export interface BridgeConfig {
   readTools: Set<string>;
   /** Per-call timeout for the upstream, in milliseconds. */
   timeoutMs: number;
+  /** Largest single answer passed on, in bytes. */
+  maxResponseBytes: number;
 }
 
 /** Prefix that keeps n8n's generic tool names (search_workflows, ...) apart from other services'. */
 export const PREFIX = 'n8n_';
 export const DEFAULT_READ_TOOLS = ['search_workflows', 'get_workflow_details'];
 const DEFAULT_TIMEOUT_MS = 120_000;
+/** The Cititec gateway discards a reply over 8 MB, so stop a little below it. */
+const DEFAULT_MAX_RESPONSE_MB = 7;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
   const rawUrl = (env.N8N_MCP_URL || '').trim();
@@ -46,5 +50,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
       throw new ConfigError('N8N_MCP_TIMEOUT_MS must be a whole number from 1000 to 600000');
     }
   }
-  return { url, token, readTools: new Set(list), timeoutMs };
+  let maxMb = DEFAULT_MAX_RESPONSE_MB;
+  if (env.N8N_MCP_MAX_RESPONSE_MB !== undefined && env.N8N_MCP_MAX_RESPONSE_MB !== '') {
+    maxMb = Number(env.N8N_MCP_MAX_RESPONSE_MB);
+    if (!Number.isInteger(maxMb) || maxMb < 1 || maxMb > 50) {
+      throw new ConfigError('N8N_MCP_MAX_RESPONSE_MB must be a whole number from 1 to 50');
+    }
+  }
+  return { url, token, readTools: new Set(list), timeoutMs, maxResponseBytes: maxMb * 1024 * 1024 };
 }
